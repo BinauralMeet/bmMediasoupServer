@@ -1,0 +1,7 @@
+# bm のサーバー(試験だけ)
+stable = "tested"
+setup = "npm ci --prefer-offline --no-audit --no-fund"
+quick = "node_modules/.bin/vitest run"            # 1秒
+full = "npm ci --prefer-offline --no-audit --no-fund && npm run build && node_modules/.bin/vitest run"
+quiet = "10m"
+memory = "6G"
