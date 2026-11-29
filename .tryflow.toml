@@ -1,7 +1,8 @@
 # bm のサーバー(試験だけ)
+# credentials.json(秘密、git の外)はメインの作業場のものへのリンクにする(写さない)
 stable = "tested"
-setup = "npm ci --prefer-offline --no-audit --no-fund"
+setup = "corepack yarn install --frozen-lockfile && { [ -e credentials.json ] || ln -s \"$HOME/bm/bmMediasoupServer/credentials.json\" credentials.json; }"   # bm-autodeploy と同じ
 quick = "node_modules/.bin/vitest run"            # 1秒
-full = "npm ci --prefer-offline --no-audit --no-fund && npm run build && node_modules/.bin/vitest run"
+full = "{ [ -e credentials.json ] || ln -s \"$HOME/bm/bmMediasoupServer/credentials.json\" credentials.json; } && corepack yarn install --frozen-lockfile && corepack yarn build && corepack yarn vitest run"   # bm-autodeploy と同じ関門
 quiet = "10m"
 memory = "6G"
