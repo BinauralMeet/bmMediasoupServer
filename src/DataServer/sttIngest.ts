@@ -12,6 +12,7 @@ import {BMMessage} from './DataMessage'
 import {rooms, RoomStore} from './Stores'
 import {markFinal, translateInterim, translateUtterance} from './translation'
 import {consoleDebug} from '../MainServer/utils'
+import {logUtterance} from './transcriptLog'
 
 //  Unlike instantMessageHandler(), the speaker is included: recognition happens on the server, so
 //  the speaker has no local copy of their own subtitle, and their subtitle language may differ
@@ -52,6 +53,8 @@ export function ingestSttResult(result: MSSttResultMessage){
   const payload: SpeechText = {sid: result.sid, text, lang: result.lang,
     ts: result.ts || Date.now(), durationMs: result.durationMs}
   broadcast(room, {t: MessageType.SPEECH_TEXT, p: result.peer, v: JSON.stringify(payload)})
+  //  Only rooms listed in config.transcriptLog (the lab meeting minutes, `transcript-log`).
+  logUtterance(room, result.peer, payload)
 
   //  Sent separately and later, so a slow or dead translation backend never delays the
   //  original-language subtitle.

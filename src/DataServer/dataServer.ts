@@ -10,6 +10,7 @@ import { googleServer } from '../GoogleServer/GoogleServer'
 import { findRoomLoginInfo, loginInfo } from '../MainServer/mainLogin'
 import { consoleDebug, stamp, userLog } from '../MainServer/utils'
 import {kickMessageLoop} from '../messageLoop'
+import {TRANSCRIPT_PROP} from './transcriptLog'
 
 const config = require('../../config')
 
@@ -81,6 +82,8 @@ messageHandlers.set(MessageType.PARTICIPANT_MOUSE, (msg, from, room) => {
 
 messageHandlers.set(MessageType.ROOM_PROP, (msg, _from, room) => {
   const [key, val] = JSON.parse(msg.v) as [string, string|undefined]
+  //  Set by the server from its config only: a client must not switch recording off (or on).
+  if (key === TRANSCRIPT_PROP){ return }
   if (val === undefined){
     room.properties.delete(key)
   }else{

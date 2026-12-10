@@ -5,6 +5,7 @@ import {takeMessageLoad} from './messageLoop';
 import {performance} from 'perf_hooks'
 import { MSServerStatusMessage, MSMessage, MSServerStatusStream } from './MediaServer/MediaMessages';
 import { MedServer } from './MainServer/types';
+import {authorized, listSessions, readSession} from './DataServer/transcriptLog'
 
 export const restApp = express();
 const cors = require('cors');
@@ -56,6 +57,21 @@ restApp.get(/\/room\/.+/g , function(req, res) {
     nParticipants: droom?.participants.length ?? 0,
     contents:contentIds
   })
+})
+
+//  Meeting transcripts of rooms in config.transcriptLog (bm workspace doc `transcript-log`).
+//  Bearer token only; rooms not in the config answer 404 the same as unknown ones.
+restApp.get('/transcripts/:room', async function(req, res) {
+  if (!authorized(req.headers.authorization)){ res.status(401).end(); return }
+  const list = await listSessions(req.params.room)
+  if (!list){ res.status(404).end(); return }
+  res.json(list)
+})
+restApp.get('/transcripts/:room/:id', async function(req, res) {
+  if (!authorized(req.headers.authorization)){ res.status(401).end(); return }
+  const text = await readSession(req.params.room, req.params.id)
+  if (text === undefined){ res.status(404).end(); return }
+  res.type('application/x-ndjson').send(text)
 })
 
 restApp.get('/load', function(req, res) {

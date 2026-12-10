@@ -8,6 +8,7 @@ import {Peer, MedServer, Room, PingPong, deleteWorker, getVacantWorker, toMSRemo
 import {CONSOLE_DEBUG, consoleDebug, consoleError, consoleLog } from './utils';
 import {initHandlers} from './handlers';
 import {kickMessageLoop} from '../messageLoop'
+import {forgetPeerEmail, rememberPeerEmail} from '../DataServer/transcriptLog'
 
 const config = require('../../config');
 
@@ -111,6 +112,7 @@ export function deletePeer(peer: Peer){
 
     return
   }
+  forgetPeerEmail(peer.peer)
   //   delete from room
   peer.room?.peers.delete(peer)
   checkDeleteRoom(peer.room)
@@ -277,6 +279,8 @@ export function addConnectListener(ws: websocket){
           isAdmin:role==='admin'
         }
         mainServer.peers.set(unique, peer)
+        //  Only an email Google vouched for (role is set only after authorizeRoom).
+        if (role){ rememberPeerEmail(unique, msg.email) }
         ws.removeEventListener('message', onConnectMessage)
         addPeerListener(peer)
         consoleDebug(`${unique} connected: ${JSON.stringify(Array.from(mainServer.peers.keys()))}`)

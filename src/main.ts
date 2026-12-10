@@ -14,6 +14,7 @@ import {restApp} from './rest'
 import {findRoomLoginInfo, startObserveConfigOnGoogleDrive} from './MainServer/mainLogin'
 import {consoleDebug, consoleError, consoleLog} from './MainServer/utils'
 import {kickMessageLoop, setMessageProcessor} from './messageLoop'
+import {startTranscriptLog} from './DataServer/transcriptLog'
 
 const err = debugModule('bmMsM:ERROR');
 const config = require('../config');
@@ -102,6 +103,7 @@ function main() {
         //  Handle queued messages as they arrive (messageLoop.ts): data first, then workers, then peers.
         setMessageProcessor(() => processData() || processWorker() || processPeer())
         kickMessageLoop()
+        startTranscriptLog(id => dataServer.rooms.rooms.get(id))
 
         if (config.googleOAuth2Config){
           startObserveConfigOnGoogleDrive()   //  Load and observe auth related config file on google drive

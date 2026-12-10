@@ -4,6 +4,7 @@ import {BMMessage as Message, ObjectArrayMessage} from './DataMessage'
 import {MessageType} from './DataMessageType'
 import {ObjectArrayMessageTypes, StringArrayMessageTypes} from './DataMessageType'
 import websocket from 'ws'
+import {isLoggedRoom, TRANSCRIPT_PROP} from './transcriptLog'
 
 //  Message types that must never be merged with an already-queued message of the same type
 //  (see pushOrUpdateMessage below).
@@ -314,6 +315,8 @@ export class Rooms{
       return found
     }
     const create = new RoomStore(name)
+    //  Tells clients to transcribe everybody and to show that the meeting is recorded.
+    if (isLoggedRoom(name)){ create.properties.set(TRANSCRIPT_PROP, '1') }
     this.rooms.set(name, create)
     console.log(`Room ${name} created. Rooms:`, Array.from(this.rooms.keys()))
     return create
