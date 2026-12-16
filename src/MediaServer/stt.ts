@@ -11,10 +11,10 @@ import {getPort, releasePort} from './port'
 import {SttFFmpeg} from './ffmpeg'
 import {RtpInfo} from './streaming'
 import {VadLogic, frameRms} from './SttVadLogic'
-import {SttBackendSelector, SAMPLE_RATE} from './SttBackend'
+import {SttBackendSelector, PresenceKeeper, SAMPLE_RATE} from './SttBackend'
 import {LanguageTally} from './SttLanguage'
 import {MSSttStartMessage, MSSttStopMessage, MSSttResultMessage} from './MediaMessages'
-import {producers} from '../media'
+import {producers, peers} from '../media'
 
 const config = require('../../config')
 
@@ -44,6 +44,14 @@ function getSelector(){
 
   return selector
 }
+
+//  While anybody is connected to this worker, the GPUs are kept awake :
+//  they sleep after 15 minutes idle, and a room is often created long before subtitles are used.
+const presence = new PresenceKeeper(() => {
+  if (getSelector().configured){ void getSelector().keepAwake() }
+}, undefined, id => peers.has(id))
+export function sttPeerJoined(peer: string){ presence.join(peer) }
+export function sttPeerLeft(peer: string){ presence.leave(peer) }
 
 const sessions = new Map<string, SttSession>()    //  key: peer id (one mic per peer)
 

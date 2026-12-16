@@ -53,4 +53,14 @@ describe('Peers', () => {
     peers.removeTransport('p1', 'not-t1')
     expect(peers.get('p1')?.transports).toEqual(['t1'])
   })
+
+  it('has() is false once the last transport of a peer is removed', () => {
+    const peers = new Peers()
+    peers.addTransport('p1', 't1')
+    peers.addTransport('p1', 't2')
+    peers.removeTransport('p1', 't1')
+    expect(peers.has('p1')).toBe(true)
+    peers.removeTransport('p1', 't2')
+    expect(peers.has('p1')).toBe(false)
+  })
 })

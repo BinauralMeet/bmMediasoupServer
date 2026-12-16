@@ -134,6 +134,59 @@ export interface SttBackend{
   //  Gets the backend ready before anyone speaks (stt-translation#warmup). Optional: a backend
   //  with nothing to warm simply lacks it.
   warmUp?(): Promise<void>
+  //  Keeps the backend's machine from sleeping while people are in a room (see PresenceKeeper):
+  //  reads the GPU's status, and wakes the machine when that does not answer. Never takes the
+  //  lock and never switches modes. Optional: a backend without a machine lacks it.
+  keepAwake?(): Promise<void>
+}
+
+//  GPU machines sleep after 15 minutes without a connection to their status port. While anybody is
+//  in a room, `action` runs when the first one arrives and then every `intervalMs` (well under
+//  that 15 minutes) until the last one leaves, so the machine is awake by the time subtitles are
+//  switched on, instead of the first utterances going to the CPU while it wakes up.
+export const KEEP_AWAKE_INTERVAL_MS = 5 * 60 * 1000
+
+export class PresenceKeeper{
+  private present = new Set<string>()
+  private timer?: ReturnType<typeof setInterval>
+
+  //  `stillPresent` lets a tick drop anybody whose leaving was never reported (a closed
+  //  connection, a missed message), so the timer cannot outlive the room.
+  constructor(private action: () => void, private intervalMs = KEEP_AWAKE_INTERVAL_MS,
+    private stillPresent?: (id: string) => boolean){}
+
+  get running(){ return this.timer !== undefined }
+
+  join(id: string){
+    this.present.add(id)
+    if (this.timer){ return }
+    this.action()
+    this.timer = setInterval(() => this.tick(), this.intervalMs)
+    //  Must not keep the process alive on its own.
+    this.timer.unref?.()
+  }
+
+  private tick(){
+    if (this.stillPresent){
+      for (const id of [...this.present]){
+        if (!this.stillPresent(id)){ this.present.delete(id) }
+      }
+      if (this.present.size === 0){ this.stop(); return }
+    }
+    this.action()
+  }
+
+  private stop(){
+    if (this.timer){
+      clearInterval(this.timer)
+      this.timer = undefined
+    }
+  }
+
+  leave(id: string){
+    this.present.delete(id)
+    if (this.present.size === 0){ this.stop() }
+  }
 }
 
 //  A warm-up is one throwaway request; doing it again within this window would only add load.
@@ -266,6 +319,19 @@ export class HttpSttBackend implements SttBackend{
       .catch((e: any) => sttLog(`stt: could not wake the GPU of backend '${this.name}': ${e?.message}`))
   }
 
+  //  A plain read of `<gpuStatus>/status`. A machine that does not answer is woken (the same
+  //  rate limit as for an utterance that found it asleep). The answer is otherwise ignored.
+  async keepAwake(){
+    if (!this.lock){ return }
+    try{
+      await axios.get(`${this.cfg.gpuStatus}/status`,
+        {timeout: GPU_API_TIMEOUT_MS, headers: this.headers, maxRedirects: 0})
+    }catch(e: any){
+      sttDebug(`stt: keep-awake could not read the GPU of '${this.name}': ${e?.message}`)
+      this.wake(Date.now())
+    }
+  }
+
   //  Only GPU backends are warmed: they are the ones that may be in another mode (switching takes
   //  a model load, far longer than an utterance) or freshly started. usable() is the gate, so the
   //  rules of `#fallback` hold here too: a locked GPU is left alone, an idle one in another mode
@@ -356,6 +422,11 @@ export class SttBackendSelector{
   //  touch its GPU). Never throws and never blocks STT: callers fire and forget.
   async warmUp(){
     await Promise.all(this.backends.map(b => b.warmUp?.().catch(() => {})))
+  }
+
+  //  Asks every backend to keep its machine awake. Never throws.
+  async keepAwake(){
+    await Promise.all(this.backends.map(b => b.keepAwake?.().catch(() => {})))
   }
 
   //  A rung's members in the order to try them. A lone backend is simply itself; a pool keeps

@@ -2,7 +2,7 @@ import {describe, it, expect, vi, afterEach} from 'vitest'
 import http from 'http'
 import {stripEventTags, wavFromPcm16, breakerShouldSkip, breakerOnFailure, breakerOnSuccess, newBreakerState,
   SttBackendSelector, SttBackend, SttResult, HttpSttBackend, WARM_INTERVAL_MS, STATUS_UNREADABLE_CACHE_MS,
-  gpuWakeUrl} from '../SttBackend'
+  gpuWakeUrl, PresenceKeeper, KEEP_AWAKE_INTERVAL_MS} from '../SttBackend'
 
 //  A scriptable stand-in for an HTTP backend: each call takes the next entry of `script`
 //  ('ok' | 'fail' | 'busy') so a test can describe a sequence of GPU availability.
@@ -574,5 +574,94 @@ describe('warm-up', () => {
       undefined, () => backends[i++])
     await selector.warmUp()
     expect(warmed.sort()).toEqual(['a', 'b'])
+  })
+})
+
+describe('PresenceKeeper', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  it('acts when the first one joins, then every interval, until the last one leaves', () => {
+    vi.useFakeTimers()
+    const action = vi.fn()
+    const keeper = new PresenceKeeper(action)
+    keeper.join('a')
+    keeper.join('b')
+    expect(action).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(KEEP_AWAKE_INTERVAL_MS)
+    expect(action).toHaveBeenCalledTimes(2)
+    keeper.leave('a')
+    vi.advanceTimersByTime(KEEP_AWAKE_INTERVAL_MS)
+    expect(action).toHaveBeenCalledTimes(3)
+    keeper.leave('b')
+    expect(keeper.running).toBe(false)
+    vi.advanceTimersByTime(KEEP_AWAKE_INTERVAL_MS * 3)
+    expect(action).toHaveBeenCalledTimes(3)
+    keeper.join('c')
+    expect(action).toHaveBeenCalledTimes(4)
+  })
+})
+
+describe('PresenceKeeper pruning', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  it('stops by itself when nobody it knows of is still present', () => {
+    vi.useFakeTimers()
+    const action = vi.fn()
+    const alive = new Set(['a', 'b'])
+    const keeper = new PresenceKeeper(action, KEEP_AWAKE_INTERVAL_MS, id => alive.has(id))
+    keeper.join('a')
+    keeper.join('b')
+    alive.delete('a')
+    vi.advanceTimersByTime(KEEP_AWAKE_INTERVAL_MS)
+    expect(action).toHaveBeenCalledTimes(2)
+    alive.delete('b')
+    vi.advanceTimersByTime(KEEP_AWAKE_INTERVAL_MS)
+    expect(action).toHaveBeenCalledTimes(2)
+    expect(keeper.running).toBe(false)
+  })
+
+  it('leaving a peer that never joined changes nothing', () => {
+    const keeper = new PresenceKeeper(() => {})
+    keeper.leave('x')
+    expect(keeper.running).toBe(false)
+  })
+})
+
+describe('HttpSttBackend keepAwake', () => {
+  it('only reads the status of a machine that answers', async () => {
+    const calls: string[] = []
+    const server = http.createServer((req, res) => {
+      calls.push(`${req.method} ${req.url}`)
+      res.writeHead(200, {'content-type': 'application/json'})
+      res.end('{"active_modes":[]}')
+    })
+    await new Promise<void>(r => server.listen(0, '127.0.0.1', () => r()))
+    try{
+      const port = (server.address() as any).port
+      await new HttpSttBackend({kind: 'gpu', endpoint: 'http://127.0.0.1:1/asr',
+        gpuStatus: `http://127.0.0.1:${port}`, gpuMode: 'x'}).keepAwake()
+      expect(calls).toEqual(['GET /status'])
+    }finally{ server.close() }
+  })
+
+  it('wakes a machine whose status does not answer', async () => {
+    const calls: string[] = []
+    const server = http.createServer((req, res) => {
+      calls.push(`${req.method} ${req.url}`)
+      res.writeHead(req.url!.startsWith('/GPUWAKE') ? 200 : 503)
+      res.end('{}')
+    })
+    await new Promise<void>(r => server.listen(0, '127.0.0.1', () => r()))
+    try{
+      const port = (server.address() as any).port
+      await new HttpSttBackend({kind: 'gpu', endpoint: 'http://127.0.0.1:1/asr',
+        gpuStatus: `http://127.0.0.1:${port}/SW1`}).keepAwake()
+      await new Promise(r => setTimeout(r, 100))
+      expect(calls).toEqual(['GET /SW1/status', 'GET /GPUWAKE/SW1'])
+    }finally{ server.close() }
+  })
+
+  it('does nothing for a backend without a GPU', async () => {
+    await new HttpSttBackend({kind: 'cpu', endpoint: 'http://127.0.0.1:1/asr'}).keepAwake()
   })
 })

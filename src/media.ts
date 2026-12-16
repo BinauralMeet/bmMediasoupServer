@@ -17,7 +17,7 @@ import {MSCreateTransportMessage, MSMessage, MSMessageType, MSCreateTransportRep
    MSSttStopMessage} from './MediaServer/MediaMessages'
 import * as os from 'os'
 import {streamingStart, streamingStop} from './MediaServer/streaming'
-import {sttStart, sttStop, sttStopByPeer, setSttResultSender} from './MediaServer/stt'
+import {sttStart, sttStop, sttStopByPeer, setSttResultSender, sttPeerJoined, sttPeerLeft} from './MediaServer/stt'
 import { debuglog } from 'util'
 import {Peers} from './MediaServer/Peers'
 import {MainLink} from './MediaServer/mainLink'
@@ -38,7 +38,7 @@ let workerId = ''
 let workerLoad = 0
 
 const transports = new Map<string, mediasoup.types.WebRtcTransport>()
-const peers = new Peers()
+export const peers = new Peers()
 export const producers = new Map<string, mediasoup.types.Producer>()
 const consumers = new Map<string, mediasoup.types.Consumer>()
 const handlers = new Map<MSMessageType, (base:MSMessage, ws:websocket.WebSocket)=>void>()
@@ -135,6 +135,7 @@ startMediasoup().then(({worker, router}) => {
       }
       transports.set(transport.id, transport)
       peers.addTransport(msg.peer, transport.id)
+      sttPeerJoined(msg.peer)
       send(sendMsg, ws)
     }).catch((e) => {
       consoleError(`createTransport failed for peer ${msg.peer}:`, e);
@@ -210,6 +211,7 @@ startMediasoup().then(({worker, router}) => {
       }else{
         consoleDebug(`Transport ${msg.transport} closed.`, msg)
         peers.removeTransport(msg.peer, msg.transport)
+        if (!peers.has(msg.peer)){ sttPeerLeft(msg.peer) }
         transports.delete(msg.transport)
         transport.close()
       }
@@ -223,6 +225,7 @@ startMediasoup().then(({worker, router}) => {
       //  A session holds a UDP port and an ffmpeg child process; closing the peer's transports
       //  below would not release either of them.
       sttStopByPeer(msg.peer)
+      sttPeerLeft(msg.peer)
       const peer = peers.get(msg.peer)
       if (peer){
         peer.transports.forEach((transId) => {
