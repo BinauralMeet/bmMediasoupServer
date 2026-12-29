@@ -20,8 +20,12 @@ mediasoupシグナリングプロトコルを話す。`vrcss`はデータ同期�
 - **`media.ts`が実際のSFU**。`mediasoup.createWorker()`+routerを1つ持ち、
   `transports`/`producers`/`consumers`を保持する。
 - `media.ts`が`config.mainServer`(`ws://`/`wss://`)へ**自分から**接続し、
-  `workerAdd`メッセージで自己登録する(`media.ts:369-371`,
-  `MainServer/mainServer.ts`の`workers`マップ)。
+  `workerAdd`メッセージで自己登録する(`media.ts`の`connectToMain`,
+  `MainServer/mainServer.ts`の`workers`マップ)。`config.js`の`workerToken`が
+  mainと同じmediaだけが登録できる(mainに設定が無ければどのmediaも登録できない)。
+- クライアントに渡すTURNサーバーは`config.js`の`turnHost`(省略時は自ホスト)と
+  `turn`(`username`/`credential`、そのホストのcoturnの設定と同じ物)。`turn`が
+  無ければTURN無しで繋ぐ。
 - **1つのmainに対してmediaは複数台ぶら下げられる設計**(`mainServer.ts:14-22`:
   「media server 1がproducer1を持ち、media server 2がproducer2を持つ」)。
   main.tsは`getVacantWorker()`(`MainServer/types.ts:20-26`)で
@@ -59,6 +63,13 @@ mediasoupシグナリングプロトコルを話す。`vrcss`はデータ同期�
   `restartIce`/`closeProducer`等)。これらは全てmain.tsが該当workerへ中継する。
 - `dataConnect` → `DataServer`のチャット/pose/共有コンテンツ等の同期チャンネル
 - `positionConnect` → `PositionServer`(スタブ)
+
+**接続は部屋ごと**: ログインの確認は`connect`/`dataConnect`の`room`に対して行い、
+その部屋を接続に覚える(`authRoom`)。ログインが要る部屋への`join`(データは最初の
+メッセージの`r`)は、その部屋で確認した接続だけができる(`mainLogin.ts`の
+`mayEnterRoom`)。クライアントは部屋を移るたびに接続し直すので、これに当たらない。
+送信者(`peer`)は接続から決まり、`consumeTransport`/`streamingStart`で使えるのは
+同じ部屋のproducerだけ。
 
 **`vrcss`はmediasoupハンドシェイクのチャンネルしか使わない**。`dataConnect`/
 `positionConnect`は一切開かず、`preConnect`の応答も待たない(vrcss側

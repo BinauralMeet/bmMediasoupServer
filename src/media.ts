@@ -21,6 +21,7 @@ import {sttStart, sttStop, sttStopByPeer, setSttResultSender, sttPeerJoined, stt
 import { debuglog } from 'util'
 import {Peers} from './MediaServer/Peers'
 import {MainLink} from './MediaServer/mainLink'
+import {iceServers} from './MediaServer/iceServers'
 
 const log = debugModule('bmMsE');
 const warn = debugModule('bmMsE:WARN');
@@ -51,6 +52,10 @@ const hostinfo={
 //  TURN server handed to clients with each transport. coturn normally runs on this host; a media
 //  server without coturn names the host that has one in config.js (turnHost).
 const turnHost:string = config.turnHost || fqdn
+
+if (!config.turn?.username || !config.turn?.credential){
+  consoleError('config.turn is not set: clients get no TURN server from this media server.')
+}
 
 // start mediasoup
 consoleLog('starting mediasoup')
@@ -120,18 +125,7 @@ startMediasoup().then(({worker, router}) => {
         iceParameters: transport.iceParameters,
         dtlsParameters: transport.dtlsParameters,
         dir: msg.dir,
-        iceServers: [
-          {
-            urls: `turn:${turnHost}`,
-            username: 'binauralmeet',
-            credential: 'binauralmeet_mediasoup_server',
-          },
-          {
-            urls: `turns:${turnHost}:443`,
-            username: 'binauralmeet',
-            credential: 'binauralmeet_mediasoup_server',
-          },
-        ]
+        iceServers: iceServers(turnHost, config.turn)
       }
       transports.set(transport.id, transport)
       peers.addTransport(msg.peer, transport.id)
@@ -421,11 +415,12 @@ startMediasoup().then(({worker, router}) => {
     sock.onopen = (ev) => {
       let name = hostinfo.name
       if (!name) name = 'localhost'
-      const msg:MSPeerMessage = {
+      const msg:MSPeerMessage & {workerToken?: string} = {
           type:'workerAdd',
-          peer:`${name}_${worker.pid}`
+          peer:`${name}_${worker.pid}`,
+          workerToken: config.workerToken
       }
-      consoleDebug(`send ${JSON.stringify(msg)}`)
+      consoleDebug(`send workerAdd ${msg.peer}`)
       send(msg, sock)   //  the socket is OPEN inside onopen
     }
     sock.onmessage = (ev)=>{
@@ -435,7 +430,11 @@ startMediasoup().then(({worker, router}) => {
       consoleDebug(`${base.type} received from ${(base as any).peer}.`)
       const handler = handlers.get(base.type)
       if (handler){
+        try{
           handler(base, sock)
+        }catch(e){
+          consoleError(`Handling ${base.type} for ${(base as any).peer} failed:`, e)
+        }
       }
     }
     sock.onerror = (ev)=>{

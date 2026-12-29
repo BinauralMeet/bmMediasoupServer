@@ -7,9 +7,10 @@ import {Content, messageHandlers, rooms, RoomStore, ParticipantStore, createCont
 import websocket from 'ws'
 import { MSConnectMessage } from '../MediaServer/MediaMessages'
 import { googleServer } from '../GoogleServer/GoogleServer'
-import { findRoomLoginInfo, loginInfo } from '../MainServer/mainLogin'
+import { findRoomLoginInfo, loginInfo, mayEnterRoom } from '../MainServer/mainLogin'
 import { consoleDebug, stamp, userLog } from '../MainServer/utils'
 import {kickMessageLoop} from '../messageLoop'
+import {parseMessage} from '../wsMessage'
 import {TRANSCRIPT_PROP} from './transcriptLog'
 
 const config = require('../../config')
@@ -18,6 +19,7 @@ export interface DataSocket{
   ws: websocket.WebSocket
   interval?: NodeJS.Timeout
   lastReceived: number
+  authRoom?: string     //  the room whose login check this connection passed
 }
 
 function instantMessageHandler(msg: Message, from:ParticipantStore, room: RoomStore){
@@ -356,6 +358,7 @@ messageHandlers.set(MessageType.CONTENT_REMOVE_REQUEST, (msg, from, room) => {
 interface DataAndWs{
   msg: Message,
   ws: websocket.WebSocket
+  authRoom?: string
 }
 const dataQueue = new Array<DataAndWs>
 export function processData():boolean{
@@ -363,6 +366,11 @@ export function processData():boolean{
   if (top){ //  peer
     if (!top.msg.t){
       console.error(`Invalid message: ${top.msg}`)
+      return true
+    }
+    if (top.msg.r && (typeof top.msg.r !== 'string' || !mayEnterRoom(top.msg.r, top.authRoom))){
+      console.warn(`Data connection for room "${top.authRoom}" asked for room "${top.msg.r}", closed.`)
+      top.ws.close()
       return true
     }
 
@@ -442,9 +450,11 @@ export function checkDataLogin(msg: MSConnectMessage){
 export function addDataListener(ds:DataSocket){
   ds.ws.addEventListener('message', (ev: websocket.MessageEvent) => {
     ds.lastReceived = Date.now()
-    const msgs = JSON.parse(ev.data.toString()) as Message[]
-    if (msgs.length){
-      dataQueue.push(...msgs.map(msg => ({msg, ws:ds.ws})))
+    const msgs = parseMessage<Message[]>(ev, 'a data connection')
+    if (Array.isArray(msgs) && msgs.length){
+      for (const msg of msgs){
+        if (msg && typeof msg === 'object'){ dataQueue.push({msg, ws:ds.ws, authRoom:ds.authRoom}) }
+      }
       kickMessageLoop()
     }
   })

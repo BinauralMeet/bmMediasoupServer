@@ -5,10 +5,12 @@ import { MSCheckAdminMessage, MSCloseProducerMessage, MSCloseTransportMessage,
     MSRemoteUpdateMessage, MSRoomMessage, MSAddAdminMessage, MSUploadFileMessage,
     MSWorkerUpdateMessage,
     MSServerStatusMessage,
+    MSConsumeTransportMessage,
+    MSStreamingStartMessage,
     MSSttResultMessage} from "../MediaServer/MediaMessages";
 import { ingestSttResult } from "../DataServer/sttIngest";
-import { findRoomLoginInfo, loginInfo } from "./mainLogin";
-import { closeTransportOnWorker, deletePeer, getPeer, getPeerAndWorker, handlersForPeer, handlersForWorker, mainServer, remoteUpdated, resolveMessage, sendMSMessage } from "./mainServer";
+import { findRoomLoginInfo, loginInfo, mayEnterRoom } from "./mainLogin";
+import { closeTransportOnWorker, deletePeer, getPeer, getPeerAndWorker, handlersForPeer, handlersForWorker, leaveRoom, mainServer, remoteUpdated, resolveMessage, sendMSMessage } from "./mainServer";
 import { Peer, toMSRemotePeer } from "./types";
 import { consoleDebug, consoleError, stamp, userLog } from "./utils";
 
@@ -18,6 +20,14 @@ export function initHandlers(){
   //  handlers for peer
   handlersForPeer.set('join',(base, peer)=>{
     const join = base as MSRoomMessage;
+    if (typeof join.room !== 'string' || !mayEnterRoom(join.room, peer.authRoom)){
+      console.warn(`${peer.peer} connected for room '${peer.authRoom}' asked to join '${join.room}', closed.`)
+      peer.ws.close()
+      return
+    }
+    //  The role was given for the room of the connection, or by checkAdmin for the current one.
+    if (join.room !== peer.authRoom || (peer.room && peer.room.id !== join.room)){ peer.isAdmin = false }
+    if (peer.room && peer.room.id !== join.room){ leaveRoom(peer) }
     let room = mainServer.rooms.get(join.room);
     if (room?.peers) {
       room.peers.add(peer)
@@ -126,6 +136,11 @@ export function initHandlers(){
           msg.fileID = result as string
           sendMSMessage(msg ,peer.ws)
         }
+      }).catch((e) => {
+        console.warn(`uploadFile from ${peer.peer} failed: ${e?.message}`)
+        msg.error = 'upload error'
+        msg.fileID = ''
+        sendMSMessage(msg ,peer.ws)
       })
     })
   })
@@ -135,7 +150,7 @@ export function initHandlers(){
     consoleDebug(`checkAdmin called ${JSON.stringify(base)}`)
     const msg = base as MSCheckAdminMessage
     let room = mainServer.rooms.get(msg.room);
-    if (!room || !room.peers.has(peer)){
+    if (!room || peer.room !== room){
       console.warn(`Room '${msg.room}' or peer '${peer.peer}' not found in 'checkAdmin' handler`)
       return
     }
@@ -147,6 +162,7 @@ export function initHandlers(){
       if (admin){
         if (msg.token && msg.email){
           googleServer.authorizeRoom(room.roomName, msg.token, msg.email, loginInfo).then(()=>{
+            if (peer.room !== room){ msg.result = 'reject'; return }
             peer.isAdmin = true
             msg.result = 'approve'
             msg.loginInfo = roomLoginInfo
@@ -328,6 +344,14 @@ export function initHandlers(){
       console.warn(`P=>W ${msg.type} from ${msg.peer} dropped: no worker for ${msg.remote ?? msg.peer}.`)
     }
   }
+  //  Media is exchanged within a room. A producer nobody has any more is left to the media server,
+  //  which knows best how to answer.
+  function isProducerInOtherRoom(producer: string, peer: Peer){
+    for (const owner of mainServer.peers.values()){
+      if (owner.producers.some(p => p.id === producer)){ return !peer.room || owner.room !== peer.room }
+    }
+    return false
+  }
   function relayWorkerToPeer(base: MSMessage){
     const msg = base as MSPeerMessage
     const peer = mainServer.peers.get(msg.peer)
@@ -418,9 +442,25 @@ export function initHandlers(){
   handlersForWorker.set('closeProducer', relayWorkerToPeer)
 
   setRelayHandlers('consumeTransport')
+  handlersForPeer.set('consumeTransport', (base, peer) => {
+    const {rtpCapabilities, ...msg} = base as MSConsumeTransportMessage
+    if (isProducerInOtherRoom(msg.producer, peer)){
+      sendMSMessage({...msg, error: `consume for ${msg.producer} failed`} as MSMessage, peer.ws)
+      return
+    }
+    relayPeerToWorker(base)
+  })
   setRelayHandlers('resumeConsumer')
   setRelayHandlers('closeConsumer')
   setRelayHandlers('streamingStart')
+  handlersForPeer.set('streamingStart', (base, peer) => {
+    const msg = base as MSStreamingStartMessage
+    if (!Array.isArray(msg.producers) || msg.producers.some(p => isProducerInOtherRoom(p, peer))){
+      console.warn(`streamingStart from ${peer.peer} ignored: not producers of its room.`)
+      return
+    }
+    relayPeerToWorker(base)
+  })
   setRelayHandlers('streamingStop')
 
   //  Speech-to-text (bm workspace doc: `stt-translation`). Start/stop are plain relays like

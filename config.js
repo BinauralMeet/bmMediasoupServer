@@ -26,6 +26,10 @@ module.exports = {
   //TODO: change to server credentials.json path
   googleOAuth2Config: './credentials.json',
 
+  //  Shared by main and all of its media servers: main accepts a media server that sends the same
+  //  value. Set a random string (openssl rand -hex 32) here on each server; never commit it.
+  workerToken: '',
+
 
   //===========================================================================
   //  For Media server
@@ -34,6 +38,12 @@ module.exports = {
   //  url to main server
   mainServer: "wss://localhost:3100", //  url to the main server FOR DEOPLOY
   //mainServer: "wss://main.titech.binaural.me", //  url to the main server FOR DEBUG
+
+  //  TURN server handed to clients. turnHost: the host coturn runs on (default: this host).
+  //  turn: the account in that coturn's configuration; never commit it. Without it, no TURN.
+  //turnHost: "media1.titech.binaural.me",
+  //turn: {username: '', credential: ''},
+
   mediasoup: {
     worker: {
       rtcMinPort: 40000,

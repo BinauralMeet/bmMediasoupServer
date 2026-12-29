@@ -54,10 +54,11 @@ export interface Peer extends MSRemotePeer{
   room?: Room
   worker?: MedServer
   transports:string[]
+  authRoom?: string     //  the room whose login check this connection passed
 }
 
 export function toMSRemotePeer(peer: Peer):MSRemotePeer{
-  const {ws, lastReceived, lastSent, interval, room, worker, ...ms} = peer
+  const {ws, lastReceived, lastSent, interval, room, worker, authRoom, ...ms} = peer
   return ms
 }
 

@@ -73,7 +73,12 @@ export function streamingStart(router: mediasoup.types.Router, msg: MSStreamingS
   }
   const streamer = new Streamer(msg)
   streamers.set(msg.id, streamer)
-  const ps = msg.producers.map(pid => producers.get(pid)) as mediasoup.types.Producer[]
+  const ps = msg.producers.map(pid => producers.get(pid)).filter(p => p !== undefined)
+  if (!ps.length){
+    console.warn(`streaming: no producer to stream for ${msg.id}`)
+    streamer.remove()
+    return
+  }
   let count = ps.length
   ps.forEach(producer => {
     publishProducer(streamer, router, producer).then(() => {

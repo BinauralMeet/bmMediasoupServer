@@ -21,6 +21,12 @@ export function findRoomLoginInfo(input: string): RoomLoginInfo|undefined {
   return undefined;
 }
 
+//  The login check runs when a connection is made, for the room named there. A room that needs a
+//  login is entered only through a connection made for that very room.
+export function mayEnterRoom(room: string, authRoom: string|undefined){
+  return room === authRoom || !findRoomLoginInfo(room)?.emailSuffixes?.length
+}
+
 function updateRoomInfo(gd: GoogleServer){
   gd.downloadLoginFile().then((roomData) => {
     loginInfo = JSON.parse(roomData as string) as LoginInfo

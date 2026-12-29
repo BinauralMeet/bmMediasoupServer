@@ -5,6 +5,16 @@
 
 日付が付く記録はここに。現在形の事実は各 topic README へ。
 
+## 2026-12-29 — mediaの登録・部屋の確認・TURNの設定を整理 {#2026-12-29-config-and-rooms}
+
+- `config.js`に`workerToken`(main・media共通)と`turn`(media)を追加。**どちらも
+  先に各サーバーの`config.js`へ入れ、mediaをmainより先に更新する**。
+- ログインの確認を部屋ごとの接続に結びつけた(`architecture#arch`)。
+- JSONのオブジェクトでないメッセージは無視し、1つのメッセージの処理の失敗は記録して
+  次へ進む。
+- `e2e/`: main・mediaを実際に起動する試験(`yarn test:e2e`)。`E2E_OLD_SRC`に前の版の
+  チェックアウトを渡すと、版が混ざった組み合わせも試す。
+
 ## 2026-11-22 — VP8の画面共有をH264へ変換してRTSPに流す {#2026-11-22-vp8-transcode}
 
 H264 Mainを出せないブラウザ(Firefoxなど)からの`vrcss`の画面共有はVP8になり、

@@ -3,7 +3,7 @@ import https from 'https'
 import http from 'http'
 import fs from 'fs'
 import debugModule from 'debug'
-import {MSConnectMessage, MSPreConnectMessage} from './MediaServer/MediaMessages'
+import {MSConnectMessage, MSPeerMessage, MSPreConnectMessage} from './MediaServer/MediaMessages'
 import {mainServer, sendMSMessage, processPeer, processWorker,
   addConnectListener, addWorkerListener, makeUniqueId} from './MainServer/mainServer'
 import {MedServer} from './MainServer/types'
@@ -15,34 +15,43 @@ import {findRoomLoginInfo, startObserveConfigOnGoogleDrive} from './MainServer/m
 import {consoleDebug, consoleError, consoleLog} from './MainServer/utils'
 import {kickMessageLoop, setMessageProcessor} from './messageLoop'
 import {startTranscriptLog} from './DataServer/transcriptLog'
+import {parseMessage} from './wsMessage'
+import {isWorkerTokenValid} from './MainServer/workerToken'
 
 const err = debugModule('bmMsM:ERROR');
 const config = require('../config');
 
 
 
+//  workerToken is between the two servers only, so it is not in the messages shared with clients.
+type MSWorkerAddMessage = MSPeerMessage & {workerToken?: string}
+
 //--------------------------------------------------
 //  First websocket message handler
 //  After connection, this handler judge kind of the websocket and add appropriate handlers.
 function onFirstMessage(messageData: websocket.MessageEvent){
   const ws = messageData.target
-  const msg = JSON.parse(messageData.data.toString()) as MSConnectMessage
+  const msg = parseMessage<MSConnectMessage>(messageData, 'a new connection')
+  if (!msg){ ws.close(); return }
   consoleDebug(`PeerMsg ${msg.type} from ${msg.peer}`)
 
   if(msg.type === 'preConnect'){
-    const msg = JSON.parse(messageData.data.toString()) as MSPreConnectMessage
+    const preConnect = msg as MSPreConnectMessage
+    if (typeof preConnect.room !== 'string'){ ws.close(); return }
     // check with google drive json file
-    const loginRoom = findRoomLoginInfo(msg.room)
-    msg.login = loginRoom?.emailSuffixes?.length ? true : false
-    sendMSMessage(msg, ws)
+    const loginRoom = findRoomLoginInfo(preConnect.room)
+    preConnect.login = loginRoom?.emailSuffixes?.length ? true : false
+    sendMSMessage(preConnect, ws)
     ws.removeEventListener('message', onFirstMessage)
     addConnectListener(ws)
   }else if (msg.type === 'dataConnect'){
+    if (typeof msg.room !== 'string'){ ws.close(); return }
+    const room = msg.room
     consoleDebug(`dataConnect checkDataLogin.`)
     checkDataLogin(msg).then(()=>{
       consoleDebug(`dataConnect accepted.`)
       ws.removeEventListener('message', onFirstMessage)
-      const ds:DataSocket = {ws, lastReceived:Date.now()}
+      const ds:DataSocket = {ws, lastReceived:Date.now(), authRoom: room}
       addDataListener(ds)
       consoleDebug(`dataConnect accepted and send msg.`)
       ws.send(JSON.stringify(msg))
@@ -54,17 +63,24 @@ function onFirstMessage(messageData: websocket.MessageEvent){
     ws.removeEventListener('message', onFirstMessage)
     addPositionListener(ws, msg.peer)
   }else if (msg.type === 'workerAdd'){
+    const {workerToken, ...info} = msg as MSWorkerAddMessage
+    if (!isWorkerTokenValid(config.workerToken, workerToken)){
+      console.warn(`workerAdd from ${`${msg.peer}`.slice(0, 80)} refused: config.workerToken ` +
+        (config.workerToken ? 'differs.' : 'is not set on this server.'))
+      ws.close()
+      return
+    }
     const unique = makeUniqueId(msg.peer, mainServer.workers)
-    msg.peer = unique
-    sendMSMessage(msg, ws)
-    const {type, peer, ...msg_} = msg
-    const worker:MedServer = {...msg_, id:msg.peer, ws, stat:{load:0}, pongWait: 0}
-    mainServer.workers.set(msg.peer, worker)
-    consoleLog(`addWorker ${msg.peer}`)
+    info.peer = unique
+    sendMSMessage(info, ws)
+    const {type, peer, ...msg_} = info
+    const worker:MedServer = {...msg_, id:unique, ws, stat:{load:0}, pongWait: 0}
+    mainServer.workers.set(unique, worker)
+    consoleLog(`addWorker ${unique}`)
     ws.removeEventListener('message', onFirstMessage)
     addWorkerListener(worker)
   }else{
-    console.warn(`invalid first message ${JSON.stringify(msg)} received.`)
+    console.warn(`invalid first message ${JSON.stringify(msg).slice(0, 200)} received.`)
   }
 }
 
@@ -93,6 +109,8 @@ function main() {
     })
     wss.on('connection', ws => {
       consoleDebug(`onConnection() `)
+      //  ws closes the socket itself after an error; without a listener the error would be thrown.
+      ws.on('error', e => { consoleLog(`websocket error: ${e.message}`) })
       ws.addEventListener('message', onFirstMessage)
     })
 
@@ -103,6 +121,9 @@ function main() {
         //  Handle queued messages as they arrive (messageLoop.ts): data first, then workers, then peers.
         setMessageProcessor(() => processData() || processWorker() || processPeer())
         kickMessageLoop()
+        if (!config.workerToken){
+          consoleError('config.workerToken is not set: no media server can register.')
+        }
         startTranscriptLog(id => dataServer.rooms.rooms.get(id))
 
         if (config.googleOAuth2Config){

@@ -213,6 +213,8 @@ export class GoogleServer {
             else{
               resolve("guest")
             }
+          }else{
+            reject("email")
           }
         }).catch((reason)=>{
           reject(reason)

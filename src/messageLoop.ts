@@ -28,12 +28,18 @@ function run(){
   let more = true
   try{
     while (Date.now() - start < BUDGET_MS){
-      more = processOne()
+      try{
+        more = processOne()
+      }catch(e){
+        //  The message is already off its queue: report it and go on with the next one.
+        console.error('Handling a message failed:', e)
+        more = true
+      }
       if (!more){ break }
     }
   }finally{
     busyMs += Date.now() - start
-    //  Over budget with messages left (or a handler threw): continue on the next turn.
+    //  Over budget with messages left: continue on the next turn.
     if (more){ kickMessageLoop() }
   }
 }

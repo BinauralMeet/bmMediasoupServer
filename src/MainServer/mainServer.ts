@@ -8,6 +8,7 @@ import {Peer, MedServer, Room, PingPong, deleteWorker, getVacantWorker, toMSRemo
 import {CONSOLE_DEBUG, consoleDebug, consoleError, consoleLog } from './utils';
 import {initHandlers} from './handlers';
 import {kickMessageLoop} from '../messageLoop'
+import {parseMessage} from '../wsMessage'
 import {forgetPeerEmail, rememberPeerEmail} from '../DataServer/transcriptLog'
 
 const config = require('../../config');
@@ -55,6 +56,16 @@ function checkDeleteRoom(room?: Room){
   if (room && room.peers.size === 0){
     rooms.delete(room.id)
   }
+}
+
+//  Takes the peer out of its room, telling only that room: its media goes on in the next one.
+export function leaveRoom(peer: Peer){
+  const room = peer.room
+  if (!room){ return }
+  room.peers.delete(peer)
+  peer.room = undefined
+  sendToRoom({type:'remoteLeft', remotes: [peer.peer]} as MSRemoteLeftMessage, room)
+  checkDeleteRoom(room)
 }
 
 export function sendMSMessage<MSM extends MSMessage>(msg: MSM, ws: websocket.WebSocket){
@@ -222,12 +233,19 @@ export function processPeer(){
 export function addConnectListener(ws: websocket){
   ws.addEventListener('message', onConnectMessage)
   function onConnectMessage(messageData: websocket.MessageEvent){
-    const msg = JSON.parse(messageData.data.toString()) as MSConnectMessage
+    const parsed = parseMessage<MSConnectMessage>(messageData, 'a connection before connect')
+    if (!parsed){ return }
+    const msg: MSConnectMessage = parsed    //  the functions below see it as defined
     consoleDebug(`Connect handler msg:${msg.type} from ${msg.peer}`)
     if (msg.type === 'pong'){
       //  do nothing
     }else if (msg.type === 'connect'){
       consoleDebug(`Connect: ${JSON.stringify(msg)}`)
+      if (typeof msg.room !== 'string' || typeof msg.peer !== 'string'){
+        error()
+        return
+      }
+      const room = msg.room
       if(msg.email && msg.token){ //  Oauth2 if required by client
         googleServer.authorizeRoom(msg.room, msg.token, msg.email, loginInfo).then((role) => {
           consoleDebug(`Connect auth: ${role}`)
@@ -276,7 +294,7 @@ export function addConnectListener(ws: websocket){
         const now = Date.now()
         const peer:Peer = {
           peer:unique, ws, producers:[], transports:[], lastSent:now, lastReceived:now,
-          isAdmin:role==='admin'
+          isAdmin:role==='admin', authRoom:room
         }
         mainServer.peers.set(unique, peer)
         //  Only an email Google vouched for (role is set only after authorizeRoom).
@@ -288,7 +306,7 @@ export function addConnectListener(ws: websocket){
         sendMSMessage(msg, ws)
       }
     }else{
-      console.warn(`Peer message ${msg.type} received instead of 'connect'. ${JSON.stringify(msg)}`)
+      console.warn(`Peer message ${msg.type} received instead of 'connect'. ${JSON.stringify(msg).slice(0, 200)}`)
     }
   }
 }
@@ -305,8 +323,11 @@ export function addPeerListener(peer: Peer){
   //  is what made returning to a backgrounded tab show an RTC connection error and reconnect.
   peer.ws.on('pong', () => { peer.lastReceived = Date.now() })
   peer.ws.addEventListener('message', (messageData: websocket.MessageEvent)=>{
-    const msg = JSON.parse(messageData.data.toString()) as MSPeerMessage
     peer.lastReceived = Date.now()
+    const msg = parseMessage<MSPeerMessage>(messageData, peer.peer)
+    if (!msg){ return }
+    //  Whose message it is follows from the connection.
+    msg.peer = peer.peer
     consoleDebug(`Msg ${msg.type} from ${msg.peer}`)
     peerQueue.push({msg, peer})
     kickMessageLoop()
@@ -386,7 +407,8 @@ export function addWorkerListener(worker: MedServer){
     deleteWorker(worker)
   })
   worker.ws.addEventListener('message', (messageData: websocket.MessageEvent)=>{
-    const msg = JSON.parse(messageData.data.toString()) as MSPeerMessage
+    const msg = parseMessage<MSPeerMessage>(messageData, worker.id)
+    if (!msg){ return }
     workerQueue.push({msg, worker})
     kickMessageLoop()
   })

@@ -8,9 +8,10 @@ export function addPositionListener(ws: websocket.WebSocket, peer: string){
   ws.addEventListener('message', (ev: websocket.MessageEvent) => {
   })
   ws.addEventListener('close', (ev)=>{
+    clearInterval(timer)
   })
   let time = 0
-  setInterval(()=>{
+  const timer = setInterval(()=>{
     time += 0.5
     const msg: MSPositionMessage = {
       type: 'position',
