@@ -11,7 +11,7 @@
     "debug": "^4.4.3",
     "express": "^5.1.0",
     "googleapis": "^165.0.0",
-    "mediasoup": "3.19.7",
+    "mediasoup": "3.40.0",
     "shelljs": "^0.10.0",
     "ts-node": ">10.8.1",
     "typescript": "5.9.3",

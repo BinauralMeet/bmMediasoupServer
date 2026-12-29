@@ -22,6 +22,7 @@ import { debuglog } from 'util'
 import {Peers} from './MediaServer/Peers'
 import {MainLink} from './MediaServer/mainLink'
 import {iceServers} from './MediaServer/iceServers'
+import {webRtcListenInfos} from './MediaServer/listenInfo'
 
 const log = debugModule('bmMsE');
 const warn = debugModule('bmMsE:WARN');
@@ -55,6 +56,12 @@ const turnHost:string = config.turnHost || fqdn
 
 if (!config.turn?.username || !config.turn?.credential){
   consoleError('config.turn is not set: clients get no TURN server from this media server.')
+}
+
+//  mediasoup listens to these to close its worker, which switches off Node's own exit on them:
+//  without this pm2 would have to wait and kill the process at every restart.
+for (const signal of ['SIGINT', 'SIGTERM'] as const){
+  process.once(signal, () => { process.exit(0) })
 }
 
 // start mediasoup
@@ -109,10 +116,7 @@ startMediasoup().then(({worker, router}) => {
     }
 
     router.createWebRtcTransport({
-      listenIps: listenIps,
-      enableUdp: true,
-      enableTcp: true,
-      preferUdp: true,
+      listenInfos: webRtcListenInfos(listenIps),
       initialAvailableOutgoingBitrate: initialAvailableOutgoingBitrate,
       appData: {peer: msg.peer, dir: msg.dir}
     }).then(transport=>{

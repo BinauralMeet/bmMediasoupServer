@@ -5,6 +5,16 @@
 
 日付が付く記録はここに。現在形の事実は各 topic README へ。
 
+## 2026-12-29 — mediasoupを3.40.0へ {#2026-12-29-mediasoup-3-40}
+
+3.19.7から。`listenIps`・`listenIp`・`rtcpMux`が無くなり`listenInfos`/`listenInfo`に
+なったので、`MediaServer/listenInfo.ts`が`config.js`の今までの書き方から変換する
+(各サーバーの`config.js`は変えなくてよい)。ffmpegへ渡すPlainTransportは帯域推定を
+切る(`enableBwe: false`)。新しいmediasoupはSIGINT/SIGTERMを自分で受けるため、
+`media.ts`が受けて終了する(無いと`pm2 restart`が強制終了まで待つ)。Node 22.12以上が必要。
+実際のクライアント2人(Chrome)で、音声・映像・文字起こし・ffmpegへの配信・部屋の移動・
+mainの再起動後の復帰を確認。
+
 ## 2026-12-29 — mediaの登録・部屋の確認・TURNの設定を整理 {#2026-12-29-config-and-rooms}
 
 - `config.js`に`workerToken`(main・media共通)と`turn`(media)を追加。**どちらも

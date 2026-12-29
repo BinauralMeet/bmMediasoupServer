@@ -2,6 +2,7 @@ import {MSStreamingStartMessage, MSStreamingStopMessage} from './MediaMessages'
 import {FFmpeg} from './ffmpeg'
 import {GStreamer} from './gstreamer'
 import {getPort, releasePort} from './port'
+import {plainTransportOptions} from './listenInfo'
 import * as mediasoup from 'mediasoup'
 import { producers } from '../media';
 import { assert } from 'console'
@@ -129,7 +130,7 @@ export function publishProducer(streamer:Streamer, router:mediasoup.types.Router
     }
 
     //console.log(`createPlainTransport( ${JSON.stringify(rtpTransportConfig)} )`)
-    router.createPlainTransport(rtpTransportConfig).then(rtpTransport=>{
+    router.createPlainTransport(plainTransportOptions(rtpTransportConfig)).then(rtpTransport=>{
       // Set the receiver RTP ports
       const remoteRtpPort = getPort()
       streamer.remotePorts.push(remoteRtpPort)

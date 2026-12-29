@@ -10,6 +10,7 @@ import {RtpCapabilities, RtpCodecCapability} from 'mediasoup/node/lib/types'
 import {getPort, releasePort} from './port'
 import {SttFFmpeg} from './ffmpeg'
 import {RtpInfo} from './streaming'
+import {plainTransportOptions} from './listenInfo'
 import {VadLogic, frameRms} from './SttVadLogic'
 import {SttBackendSelector, PresenceKeeper, SAMPLE_RATE} from './SttBackend'
 import {LanguageTally} from './SttLanguage'
@@ -111,7 +112,7 @@ class SttSession{
 
   async start(router: mediasoup.types.Router, producer: mediasoup.types.Producer){
     this.producerId = producer.id
-    const transport = await router.createPlainTransport(config.mediasoup.plainTransport)
+    const transport = await router.createPlainTransport(plainTransportOptions(config.mediasoup.plainTransport))
     this.transport = transport
     this.port = getPort()
     await transport.connect({ip: '127.0.0.1', port: this.port})
