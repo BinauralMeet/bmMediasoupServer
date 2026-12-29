@@ -1,5 +1,6 @@
 import {afterAll, beforeAll, beforeEach, describe, expect, it} from 'vitest'
 import {request} from 'http'
+import {gzipSync} from 'zlib'
 import {Client, Server, freePort, until} from './harness'
 
 const loginInfo = {rooms: [
@@ -114,6 +115,14 @@ describe('the data connection', () => {
   })
 })
 
+describe('a pasted image', () => {
+  it('is taken in one large message', async () => {
+    const x = keep(await Client.enter(port, 'lobby', 'x'))
+    const file = 'data:image/png;base64,' + Buffer.alloc(20e6, 7).toString('base64')
+    expect((await x.c.request({type: 'uploadFile', file, fileName: 'a.png'})).fileName).toBe('a.png')
+  })
+})
+
 describe('messages that make no sense', () => {
   const odd = ['', 'hello', '{', 'null', '5', '[]', '[null]', '{}', '{"type":5}', '{"type":"preConnect"}',
     '{"type":"preConnect","room":{}}', '{"type":"dataConnect"}', '{"type":"connect"}', '{"type":"join"}',
@@ -155,13 +164,17 @@ describe('messages that make no sense', () => {
     const c = await Client.open(port)
     ;(c.ws as any)._socket.write(Buffer.from([0xff, 0xff, 0xff, 0xff]))
     await c.whenClosed()
-    const status = await new Promise<number>((resolve, reject) => {
-      const r = request({port, path: '/load', method: 'POST', headers: {'content-type': 'application/json'}},
+    const post = (body: Buffer|string, headers = {}) => new Promise<number>((resolve, reject) => {
+      const r = request({port, path: '/load', method: 'POST', headers: {'content-type': 'application/json', ...headers}},
         res => { res.resume(); resolve(res.statusCode!) })
       r.on('error', reject)
-      r.end('{"a":')
+      r.end(body)
     })
-    expect(status).toBe(400)
+    const gz = {'content-encoding': 'gzip'}
+    expect(await post('{"a":')).toBe(400)
+    expect(await post(gzipSync('{"a":1}'), gz)).toBe(404)     //  read, then no such POST
+    await post(Buffer.concat([gzipSync('{"a":1}'), Buffer.from('tail')]), gz)
+    expect(await post('not gzip', gz)).toBe(400)
     await alive()
   })
 })
