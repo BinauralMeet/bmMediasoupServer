@@ -5,6 +5,14 @@
 
 日付が付く記録はここに。現在形の事実は各 topic README へ。
 
+## 2026-12-30 — 間接の依存を更新し、使っていない依存を外す {#2026-12-30-dependencies}
+
+`yarn.lock`の間接の依存(axios・express・googleapisの先など)を、今の指定の範囲で新しい版に
+そろえた。直接の依存の大きな版は変えていない。使っていない`shelljs`を外し、実行に要らない
+`ts-node`・`wscat`を`devDependencies`へ移した(ビルドに使う`typescript`はそのまま。型定義が
+`devDependencies`にあるので、ビルドする機械では今までどおり全部入れる)。
+**更新のときは`yarn install --frozen-lockfile`が要る**。
+
 ## 2026-12-29 — mediasoupを3.40.0へ {#2026-12-29-mediasoup-3-40}
 
 3.19.7から。`listenIps`・`listenIp`・`rtcpMux`が無くなり`listenInfos`/`listenInfo`に

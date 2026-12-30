@@ -12,19 +12,18 @@
     "express": "^5.1.0",
     "googleapis": "^165.0.0",
     "mediasoup": "3.40.0",
-    "shelljs": "^0.10.0",
-    "ts-node": ">10.8.1",
     "typescript": "5.9.3",
-    "ws": "8.23.4",
-    "wscat": "^6.1.0"
+    "ws": "8.23.4"
   },
   "devDependencies": {
     "@types/debug": "^4.1.7",
     "@types/express": "^5.0.5",
     "@types/node": "24.10.0",
     "@types/ws": "8.18.1",
+    "ts-node": ">10.8.1",
     "ts-node-dev": "^2.0.0",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.10",
+    "wscat": "^6.1.0"
   },
   "scripts": {
     "build": "npx tsc",
