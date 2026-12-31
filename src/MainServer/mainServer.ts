@@ -287,7 +287,13 @@ export function addConnectListener(ws: websocket){
             `${justBefore.room ? JSON.stringify(Array.from(justBefore.room.peers.keys()).map(p=>p.peer)):'[]'}`)
           unique = makeUniqueId(justBefore.peer, mainServer.peers)
         } else {
-          unique = makeUniqueId(msg.peer, mainServer.peers)
+          //  A client that comes back but is not known here (main restarted, or its connection was
+          //  already cleaned up) takes its previous id again. Numbering it anew from its name could
+          //  give it the previous id of somebody else of the same name who is still to come back;
+          //  that one would then remove it as its own old connection, and the two would go on
+          //  removing each other.
+          const previous = typeof msg.peerJustBefore === 'string' && msg.peerJustBefore
+          unique = makeUniqueId(previous || msg.peer, mainServer.peers)
         }
         msg.peer = unique
         //  create peer

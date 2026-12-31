@@ -89,6 +89,57 @@ describe('entering a room', () => {
   })
 })
 
+describe('after main restarted', () => {
+  //  Like the client: whenever the connection closes, connect again naming the previous id.
+  class Returning{
+    c!: Client
+    peer = ''
+    connects = 0
+    constructor(private port: number, private name: string){}
+    async enter(){
+      const c = await Client.open(this.port)
+      open.push(c)
+      await c.request({type: 'preConnect', room: 'lobby'})
+      const {peer} = await c.request({type: 'connect', room: 'lobby', peer: this.name, peerJustBefore: this.peer || undefined})
+      c.send({type: 'join', room: 'lobby', peer})
+      await c.next('remoteUpdate', m => m.type === 'remoteUpdate')
+      this.c = c
+      this.peer = peer
+      this.connects++
+    }
+  }
+  it.each([['first', [0, 1, 2]], ['last', [2, 1, 0]], ['in between', [1, 0, 2]]])(
+    'participants of the same name all come back under their ids, the oldest one %s', async (_order, order) => {
+      const p = await freePort()
+      const config = {httpPort: p, workerToken: 'x'}
+      let server = await Server.start('main', config)
+      try{
+        await until('main', () => Client.open(p).then(c => { c.close(); return true }, () => false))
+        const all = [0, 1, 2].map(() => new Returning(p, 'same'))
+        for (const r of all){ await r.enter() }
+        const ids = all.map(r => r.peer)
+        expect(new Set(ids).size).toBe(3)
+
+        await server.stop()
+        await Promise.all(all.map(r => r.c.whenClosed()))
+        server = await Server.start('main', config)
+        await until('main', () => Client.open(p).then(c => { c.close(); return true }, () => false))
+        for (const i of order){ await all[i].enter() }
+        //  Those who were disconnected again try again, a few rounds.
+        for (let round = 0; round < 5; ++round){
+          await new Promise(r => setTimeout(r, 100))
+          for (const r of all.filter(x => x.c.closed)){ await r.enter() }
+        }
+        expect(all.map(r => r.connects)).toEqual([2, 2, 2])
+        expect(all.map(r => r.peer)).toEqual(ids)
+        const watcher = keep(await Client.enter(p, 'lobby', 'w'))
+        expect(watcher.remotes.map(r => r.peer).sort()).toEqual([...ids, watcher.peer].sort())
+      }finally{
+        await server.stop()
+      }
+    })
+})
+
 describe('the administrator role', () => {
   it('belongs to the room it was given for', async () => {
     const x = keep(await Client.enter(port, 'lobby', 'x'))
