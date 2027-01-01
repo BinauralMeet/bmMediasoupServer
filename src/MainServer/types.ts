@@ -1,7 +1,7 @@
 import websocket from 'ws'
 import { mainServer } from './mainServer'
 import { consoleDebug, consoleLog } from './utils'
-import { MSRemotePeer } from '../MediaServer/MediaMessages'
+import { MSMessage, MSRemotePeer } from '../MediaServer/MediaMessages'
 
 export interface PingPong {
   ws: websocket.WebSocket
@@ -55,10 +55,11 @@ export interface Peer extends MSRemotePeer{
   worker?: MedServer
   transports:string[]
   authRoom?: string     //  the room whose login check this connection passed
+  waitingForWorker?: MSMessage  //  its request that came while no media server was registered
 }
 
 export function toMSRemotePeer(peer: Peer):MSRemotePeer{
-  const {ws, lastReceived, lastSent, interval, room, worker, authRoom, ...ms} = peer
+  const {ws, lastReceived, lastSent, interval, room, worker, authRoom, waitingForWorker, ...ms} = peer
   return ms
 }
 

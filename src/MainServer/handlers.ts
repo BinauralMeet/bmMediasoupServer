@@ -339,6 +339,14 @@ export function initHandlers(){
       consoleDebug(`P=>W ${msg.type} from ${msg.peer} relayed to ${worker.id}`)
       const {remote, ...msg_} = msg
       sendMSMessage(msg_, worker.ws)
+      return
+    }
+    const peer = mainServer.peers.get(msg.peer)
+    if (msg.type === 'rtpCapabilities' && peer && !mainServer.workers.size){
+      //  A client's connect is complete only when this is answered, and after a restart it can be
+      //  back before any media server is. Keep it until one registers (relayWaitingRequests).
+      consoleDebug(`P=>W ${msg.type} from ${msg.peer} waits for a worker.`)
+      peer.waitingForWorker = msg
     }else{
       //  Not answered: the client gives up on its own (RtcConnection's reply timeout).
       console.warn(`P=>W ${msg.type} from ${msg.peer} dropped: no worker for ${msg.remote ?? msg.peer}.`)

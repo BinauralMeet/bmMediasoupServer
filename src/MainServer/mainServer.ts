@@ -89,6 +89,16 @@ export function closeTransportOnWorker(peer: string, transport: string){
   sendMSMessage(msg, worker.ws)
 }
 
+//  Called when a worker has registered. A peer that gave up in the meantime is no longer in peers.
+export function relayWaitingRequests(){
+  for (const peer of peers.values()){
+    const msg = peer.waitingForWorker
+    if (!msg){ continue }
+    peer.waitingForWorker = undefined
+    handlersForPeer.get(msg.type)?.(msg, peer)
+  }
+}
+
 export function sendToWorker<MSM extends MSMessage>(msg: MSM, peer: Peer){
   peer.worker?.ws.send(JSON.stringify(msg))
 }

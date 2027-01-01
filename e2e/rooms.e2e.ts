@@ -140,6 +140,31 @@ describe('after main restarted', () => {
     })
 })
 
+describe('a client that is back before the media servers', () => {
+  it('gets its rtpCapabilities once a media server registers', async () => {
+    const p = await freePort()
+    const server = await Server.start('main', {httpPort: p, workerToken: 'x'})
+    try{
+      await until('main', () => Client.open(p).then(c => { c.close(); return true }, () => false))
+      const gone = keep(await Client.enter(p, 'lobby', 'gone'))
+      gone.c.send({type: 'rtpCapabilities', peer: gone.peer, sn: 1})
+      gone.c.send({type: 'leave'})
+      await gone.c.whenClosed()
+      const a = keep(await Client.enter(p, 'lobby', 'a'))
+      a.c.send({type: 'rtpCapabilities', peer: a.peer, sn: 7})
+      const media = keep({c: await Client.open(p)}).c
+      media.send({type: 'workerAdd', peer: 'w', workerToken: 'x'})
+      const asked = await media.next('rtpCapabilities', m => m.type === 'rtpCapabilities')
+      expect(asked).toMatchObject({peer: a.peer, sn: 7})
+      media.send({...asked, rtpCapabilities: {codecs: []}})
+      expect(await a.c.next('rtpCapabilities', m => m.type === 'rtpCapabilities')).toMatchObject({sn: 7})
+      expect(media.received.filter(m => m.type === 'rtpCapabilities')).toEqual([])
+    }finally{
+      await server.stop()
+    }
+  })
+})
+
 describe('the administrator role', () => {
   it('belongs to the room it was given for', async () => {
     const x = keep(await Client.enter(port, 'lobby', 'x'))

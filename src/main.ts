@@ -5,7 +5,8 @@ import fs from 'fs'
 import debugModule from 'debug'
 import {MSConnectMessage, MSPeerMessage, MSPreConnectMessage} from './MediaServer/MediaMessages'
 import {mainServer, sendMSMessage, processPeer, processWorker,
-  addConnectListener, addWorkerListener, makeUniqueId} from './MainServer/mainServer'
+  addConnectListener, addWorkerListener, makeUniqueId,
+  relayWaitingRequests} from './MainServer/mainServer'
 import {MedServer} from './MainServer/types'
 import {addDataListener, checkDataLogin, DataSocket, processData} from './DataServer/dataServer'
 import {dataServer} from './DataServer/Stores'
@@ -79,6 +80,7 @@ function onFirstMessage(messageData: websocket.MessageEvent){
     consoleLog(`addWorker ${unique}`)
     ws.removeEventListener('message', onFirstMessage)
     addWorkerListener(worker)
+    relayWaitingRequests()
   }else{
     console.warn(`invalid first message ${JSON.stringify(msg).slice(0, 200)} received.`)
   }
